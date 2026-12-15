@@ -1,0 +1,15 @@
+# Release assets are attached to GitHub Releases, not committed
+*.pak
+*.sig
+dist/
+
+# Game data and build outputs (never commit original game files)
+*.db
+patch_out/
+patch_ru/
+patch_ru_azure/
+lang_db*/
+
+# Working files
+__pycache__/
+*.log
