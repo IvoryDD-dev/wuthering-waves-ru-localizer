@@ -22,6 +22,12 @@ if (-not (Test-Admin) -and $GamePaksDir -like "C:\Program Files\*") {
     exit $LASTEXITCODE
 }
 
+if (-not (Test-Path -LiteralPath $PakPath)) {
+    $url = "https://github.com/BORYSLEYVS/wuwa-ru-localizer/releases/download/v1.0.0/Russian_azure_3.8.15_P.pak"
+    Write-Host "Pak not found locally, downloading from release..."
+    Invoke-WebRequest -Uri $url -OutFile $PakPath -UseBasicParsing
+    Write-Host "downloaded: $PakPath"
+}
 if (-not (Test-Path -LiteralPath $PakPath)) { throw "Pak file not found: $PakPath" }
 if (-not (Test-Path -LiteralPath $GamePaksDir)) { throw "Game Paks directory not found: $GamePaksDir" }
 
