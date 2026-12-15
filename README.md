@@ -10,11 +10,11 @@
 
 1. Клонируй репозиторий (пак при необходимости сам скачается из релиза)
    или скачай готовый пак из Releases: `Russian_azure_3.8.15_P.pak`.
-2. Запусти установщик от имени администратора:
-
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File .\install.ps1 -PakPath .\Russian_azure_3.8.15_P.pak
-   ```
+2. Двойной клик по `start.bat` (или из PowerShell:
+   `powershell -ExecutionPolicy Bypass -File .\install.ps1`).
+   Игра должна быть закрыта. Папка игры находится автоматически;
+   если игра стоит в нестандартном месте — укажи путь:
+   `-GamePaksDir "D:\Games\...\Client\Content\Paks"`.
 
    Скрипт сам проверит, что игра закрыта, уберёт прежние моды в `.disabled`
    и скопирует пак как `pakchunk0-WindowsNoEditor_10000_P.pak` с проверкой хеша.

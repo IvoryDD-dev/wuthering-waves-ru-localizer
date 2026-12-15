@@ -1,6 +1,6 @@
 param(
     [string]$PakPath = (Join-Path $PSScriptRoot "Russian_azure_3.8.15_P.pak"),
-    [string]$GamePaksDir = "C:\Program Files\Wuthering Waves\Wuthering Waves Game\Client\Content\Paks",
+    [string]$GamePaksDir = "",
     [string]$ActiveName = "pakchunk0-WindowsNoEditor_10000_P.pak",
     [switch]$SkipGameCheck
 )
@@ -10,6 +10,24 @@ $ErrorActionPreference = "Stop"
 function Test-Admin {
     $p = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
     return $p.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
+# Auto-detect game Paks directory when not specified
+if ([string]::IsNullOrWhiteSpace($GamePaksDir)) {
+    $candidates = @(
+        $env:WUWA_PAKS_DIR,
+        "C:\Program Files\Wuthering Waves\Wuthering Waves Game\Client\Content\Paks",
+        "D:\Program Files\Wuthering Waves\Wuthering Waves Game\Client\Content\Paks",
+        "C:\Program Files (x86)\Steam\steamapps\common\Wuthering Waves\Wuthering Waves Game\Client\Content\Paks",
+        "D:\SteamLibrary\steamapps\common\Wuthering Waves\Wuthering Waves Game\Client\Content\Paks"
+    )
+    $found = $null
+    foreach ($cand in $candidates) {
+        if ($cand -and (Test-Path -LiteralPath (Join-Path $cand "pakchunk0-WindowsNoEditor.pak"))) { $found = $cand; break }
+    }
+    if (-not $found) { throw "Game Paks directory not found. Pass -GamePaksDir '...Client\Content\Paks' manually." }
+    $GamePaksDir = $found
+    Write-Host "Detected game Paks: $GamePaksDir"
 }
 
 # Self-elevate when target is under Program Files and we are not admin
