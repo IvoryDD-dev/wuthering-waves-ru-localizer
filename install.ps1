@@ -1,5 +1,5 @@
 param(
-    [string]$PakPath = (Join-Path $PSScriptRoot "Russian_azure_3.8.15_P.pak"),
+    [string]$PakPath = (Join-Path $PSScriptRoot "WuWa_RU_gpt-4.1-mini_3.8.15_P.pak"),
     [string]$GamePaksDir = "",
     [string]$ActiveName = "pakchunk0-WindowsNoEditor_10000_P.pak",
     [switch]$SkipGameCheck
@@ -41,7 +41,7 @@ if (-not (Test-Admin) -and $GamePaksDir -like "C:\Program Files\*") {
 }
 
 if (-not (Test-Path -LiteralPath $PakPath)) {
-    $url = "https://github.com/IvoryDD-dev/wuwa-ru-localizer/releases/download/v1.0.0/Russian_azure_3.8.15_P.pak"
+    $url = "https://github.com/IvoryDD-dev/wuwa-ru-localizer/releases/download/v1.0.0/WuWa_RU_gpt-4.1-mini_3.8.15_P.pak"
     Write-Host "Pak not found locally, downloading from release..."
     Invoke-WebRequest -Uri $url -OutFile $PakPath -UseBasicParsing
     Write-Host "downloaded: $PakPath"
@@ -56,7 +56,7 @@ $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
 $dst = Join-Path $GamePaksDir $ActiveName
 
 # Move previous mod paks aside (disabled = ignored by engine, kept as backup)
-foreach ($oldName in @($ActiveName, "Russian_3.8.15_P.pak", "Russian_azure_3.8.15_P.pak")) {
+foreach ($oldName in @($ActiveName, "Russian_3.8.15_P.pak", "WuWa_RU_gpt-4.1-mini_3.8.15_P.pak")) {
     $oldPath = Join-Path $GamePaksDir $oldName
     if (Test-Path -LiteralPath $oldPath) {
         $bak = "$oldPath.disabled"

@@ -9,7 +9,7 @@
 Требования: Windows, установленная игра Wuthering Waves (EN), PowerShell.
 
 1. Клонируй репозиторий (пак при необходимости сам скачается из релиза)
-   или скачай готовый пак из Releases: `Russian_azure_3.8.15_P.pak`.
+   или скачай готовый пак из Releases: `WuWa_RU_gpt-4.1-mini_3.8.15_P.pak`.
 2. Двойной клик по `start.bat` (или из PowerShell:
    `powershell -ExecutionPolicy Bypass -File .\install.ps1`).
    Игра должна быть закрыта. Папка игры находится автоматически;
@@ -32,11 +32,11 @@ powershell -ExecutionPolicy Bypass -File .\uninstall.ps1
 ## Сборка из исходников
 
 Нужны: оригинальные EN-базы игры (`lang_*.db` из `Client/Content/Aki/ConfigDB/en`),
-словарь `azure_final_ru.csv` (из Releases) и Python 3.
+словарь `wuwa_ru_dictionary_gpt-4.1-mini.csv` (из Releases) и Python 3.
 
 ```bash
-python tools/patch_db.py --dict-csv azure_final_ru.csv --src-dir <папка с lang_*.db> --out-dir patch_out
-python tools/build_pak.py --root patch_out --out Russian_azure_3.8.15_P.pak
+python tools/patch_db.py --dict-csv wuwa_ru_dictionary_gpt-4.1-mini.csv --src-dir <папка с lang_*.db> --out-dir patch_out
+python tools/build_pak.py --root patch_out --out WuWa_RU_gpt-4.1-mini_3.8.15_P.pak
 ```
 
 `patch_db.py` копирует базы и заменяет колонку `Content` по ключу строки,
