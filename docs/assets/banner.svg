@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="360" viewBox="0 0 1280 360" role="img" aria-label="Wuthering Waves RU — русификатор Wuthering Waves 3.8.15 (WuWa русский перевод)">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#071c24"/>
+      <stop offset="0.55" stop-color="#0d3a45"/>
+      <stop offset="1" stop-color="#146b6b"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ffd166"/>
+      <stop offset="1" stop-color="#5ff2d0"/>
+    </linearGradient>
+  </defs>
+  <rect width="1280" height="360" rx="36" fill="url(#bg)"/>
+  <circle cx="1100" cy="70" r="130" fill="#5ff2d0" opacity="0.14"/>
+  <circle cx="1170" cy="310" r="160" fill="#ffd166" opacity="0.12"/>
+  <circle cx="80" cy="330" r="120" fill="#5ff2d0" opacity="0.10"/>
+  <g font-family="Segoe UI, Arial, sans-serif">
+    <text x="64" y="92" fill="#9fe8df" font-size="24" letter-spacing="6" font-weight="600">WUTHERING WAVES • PC • EN → RU</text>
+    <text x="60" y="182" fill="#ffffff" font-size="82" font-weight="800" letter-spacing="-2">WUTHERING WAVES RU</text>
+    <rect x="64" y="204" width="360" height="8" rx="4" fill="url(#accent)"/>
+    <text x="64" y="262" fill="#eafffb" font-size="34" font-weight="600">Русификатор Wuthering Waves 3.8.15 — русский текст без .exe</text>
+    <text x="64" y="316" fill="#9fe8df" font-size="25">218 580 строк • 110 языковых баз • 295 422 строки переведено • WuWa RU</text>
+  </g>
+</svg>

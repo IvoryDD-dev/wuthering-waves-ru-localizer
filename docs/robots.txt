@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://ivorydd-dev.github.io/wuthering-waves-ru-localizer/sitemap.xml

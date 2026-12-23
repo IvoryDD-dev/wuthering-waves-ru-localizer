@@ -41,7 +41,7 @@ if (-not (Test-Admin) -and $GamePaksDir -like "C:\Program Files\*") {
 }
 
 if (-not (Test-Path -LiteralPath $PakPath)) {
-    $url = "https://github.com/IvoryDD-dev/wuwa-ru-localizer/releases/download/v1.0.0/WuWa_RU_gpt-4.1-mini_3.8.15_P.pak"
+    $url = "https://github.com/IvoryDD-dev/wuthering-waves-ru-localizer/releases/latest/download/WuWa_RU_gpt-4.1-mini_3.8.15_P.pak"
     Write-Host "Pak not found locally, downloading from release..."
     Invoke-WebRequest -Uri $url -OutFile $PakPath -UseBasicParsing
     Write-Host "downloaded: $PakPath"
