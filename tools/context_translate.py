@@ -65,16 +65,23 @@ __CHARACTERS__
 Верни строго JSON-объект: {"rows":[{"id":"0","ru":"..."}]} для всех строк сцены, id = номер строки ([0], [1], ...). Никакого текста вне JSON."""
 
 
-def load_api_key() -> str:
-    key = os.environ.get("AZURE_OPENAI_API_KEY")
-    if key:
-        return key
+def load_api_key(env_name: str = "AZURE_OPENAI_API_KEY") -> str:
+    """Key from env (env_name) or from ~/.config/opencode/opencode.jsonc providers."""
+    if env_name:
+        key = os.environ.get(env_name)
+        if key:
+            return key
     cfg = os.path.join(os.path.expanduser("~"), ".config", "opencode", "opencode.jsonc")
     try:
         data = json.load(open(cfg, encoding="utf-8"))
-        return data["providers"]["azure-openai"]["settings"]["apiKey"]
+        for prov in ("azure-openai", "azure-foundry"):
+            v = data.get("providers", {}).get(prov, {})
+            k = (v.get("settings") or {}).get("apiKey") or (v.get("headers") or {}).get("api-key")
+            if k:
+                return k
     except Exception:
-        return ""
+        pass
+    return ""
 
 
 def load_glossary(path: str) -> list[dict]:
@@ -301,6 +308,8 @@ def main() -> None:
     ap.add_argument("--endpoint", default=None,
                     help="Chat completions URL (default: $AZURE_OPENAI_ENDPOINT + /openai/v1/chat/completions)")
     ap.add_argument("--model", default=DEFAULT_MODEL)
+    ap.add_argument("--api-key-env", default="AZURE_OPENAI_API_KEY",
+                    help="env var with the API key (default AZURE_OPENAI_API_KEY; e.g. NGHHHH_API_KEY for gpt-oss)")
     ap.add_argument("--batch", type=int, default=25, help="max lines per request")
     ap.add_argument("--limit", type=int, default=None, help="max rows to process")
     ap.add_argument("--dry-run", action="store_true", help="print the first prompt and exit")
@@ -343,7 +352,7 @@ def main() -> None:
     glossary = load_glossary(args.glossary)
     styleguide = read_text(args.styleguide)
     characters = read_text(args.characters)
-    api_key = load_api_key()
+    api_key = load_api_key(args.api_key_env)
 
     print(f"rows={len(rows)} done={len(done)} groups={len(groups)} glossary={len(glossary)}", flush=True)
 
