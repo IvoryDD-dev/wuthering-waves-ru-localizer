@@ -43,7 +43,7 @@ def resolve_endpoint(explicit: str | None = None) -> str:
     return ep
 
 TOKEN_RE = re.compile(
-    r"</?[A-Za-z][A-Za-z0-9]*(?:=[^<>]*)?\s*/?>"
+    r"</?[A-Za-z][A-Za-z0-9]*(?:=[^<>]*|\s+[^<>]*)?\s*/?>"
     r"|\{[^{}]*\}"
     r"|%[0-9]*\$?[sdif%]"
     r"|\\n|\n|\t"
@@ -200,8 +200,16 @@ def forbidden_hits(text: str, glossary: list[dict]) -> list[str]:
     hits = []
     low = text.lower()
     for g in glossary:
+        ru = (g.get("ru") or "").strip().lower()
         for v in g.get("forbidden", []):
-            if v and v.lower() in low:
+            if not v:
+                continue
+            if v.strip().lower() == ru and ru:
+                # variant differs from the canonical form only in letter case:
+                # compare case-sensitively, otherwise the canonical form matches too
+                if v in text:
+                    hits.append(f"{g['en']}: {v}")
+            elif v.lower() in low:
                 hits.append(f"{g['en']}: {v}")
     return hits
 
@@ -298,7 +306,7 @@ def check_line(en: str, old: str, raw: str, toks: list[str], glossary: list[dict
 def translate_batch(rows: list[dict], glossary: list[dict], styleguide: str, characters: str,
                     api_key: str, endpoint: str, model: str,
                     response_format: bool = True, max_tokens: int = 6000,
-                    reasoning_effort: str | None = None) -> tuple[list[dict], int]:
+                    reasoning_effort: str | None = None, extra_prompt: str = "") -> tuple[list[dict], int]:
     """rows: list with keys id,en,old,group. Returns (results, total_usage)."""
     results: list[dict] = []
     total_usage = 0
@@ -312,7 +320,8 @@ def translate_batch(rows: list[dict], glossary: list[dict], styleguide: str, cha
 
     lines = [f"[{i}]\n{m}" for i, m in enumerate(masked)]
     user = "Сцена (последовательные реплики):\n" + "\n".join(lines)
-    system = build_system(rows, glossary, styleguide, characters, fmt="json" if response_format else "lines")
+    system = build_system(rows, glossary, styleguide, characters, extra=extra_prompt,
+                          fmt="json" if response_format else "lines")
 
     try:
         parsed, usage = call_llm(system, user, api_key, endpoint, model, max_tokens=max_tokens,
@@ -343,7 +352,8 @@ def translate_batch(rows: list[dict], glossary: list[dict], styleguide: str, cha
         err = None
         for attempt in range(1, 3):
             try:
-                sys_i = build_system([r], glossary, styleguide, characters, fmt="json" if response_format else "lines")
+                sys_i = build_system([r], glossary, styleguide, characters, extra=extra_prompt,
+                                     fmt="json" if response_format else "lines")
                 parsed, usage = call_llm(sys_i, f"[0]\n{masked[i]}", api_key, endpoint, model, temperature=0.0,
                                          max_tokens=max_tokens, response_format=response_format,
                                          reasoning_effort=reasoning_effort)
@@ -388,6 +398,10 @@ def main() -> None:
     ap.add_argument("--max-tokens", type=int, default=6000)
     ap.add_argument("--reasoning-effort", choices=["low", "medium", "high"], default=None,
                     help="only for reasoning models (gpt-oss); low saves the token budget for output")
+    ap.add_argument("--workers", type=int, default=1,
+                    help="number of in-flight batch requests (parallel threads); 1 = sequential")
+    ap.add_argument("--extra-prompt", default="", help="extra text appended to the system prompt")
+    ap.add_argument("--extra-prompt-file", default=None, help="file whose text is appended to the system prompt")
     ap.add_argument("--limit", type=int, default=None, help="max rows to process")
     ap.add_argument("--dry-run", action="store_true", help="print the first prompt and exit")
     args = ap.parse_args()
@@ -431,6 +445,9 @@ def main() -> None:
     styleguide = read_text(args.styleguide)
     characters = read_text(args.characters)
     api_key = load_api_key(args.api_key_env)
+    extra_prompt = args.extra_prompt or ""
+    if args.extra_prompt_file:
+        extra_prompt += "\n" + read_text(args.extra_prompt_file, limit=20000)
 
     print(f"rows={len(rows)} done={len(done)} groups={len(groups)} glossary={len(glossary)}", flush=True)
 
@@ -445,43 +462,76 @@ def main() -> None:
             print(f"[{i}]\n{m}")
         return
 
+    tasks: list[tuple[int, str, int, int, list[dict], int, int]] = []
+    for gi, (gname, grows) in enumerate(groups.items()):
+        chunks: list[list[dict]] = []
+        cur: list[dict] = []
+        cur_chars = 0
+        for r in grows:
+            rlen = len(r.get("en") or "")
+            if cur and (len(cur) >= args.batch or cur_chars + rlen > args.max_chars):
+                chunks.append(cur)
+                cur, cur_chars = [], 0
+            cur.append(r)
+            cur_chars += rlen
+        if cur:
+            chunks.append(cur)
+        processed = 0
+        for ci, chunk in enumerate(chunks):
+            processed += len(chunk)
+            tasks.append((gi, gname, ci, len(chunks), chunk, processed, len(grows)))
+    print(f"batches={len(tasks)} workers={args.workers} pending_chars={sum(len(r.get('en') or '') for t in tasks for r in t[4])}",
+          flush=True)
+
     total_usage = 0
     ok_n = bad_n = 0
     t0 = time.time()
+    workers = max(1, args.workers)
     with open(args.out, "a", encoding="utf-8", newline="\n") as out_f:
-        for gi, (gname, grows) in enumerate(groups.items()):
-            chunks: list[list[dict]] = []
-            cur: list[dict] = []
-            cur_chars = 0
-            for r in grows:
-                rlen = len(r.get("en") or "")
-                if cur and (len(cur) >= args.batch or cur_chars + rlen > args.max_chars):
-                    chunks.append(cur)
-                    cur, cur_chars = [], 0
-                cur.append(r)
-                cur_chars += rlen
-            if cur:
-                chunks.append(cur)
-            processed = 0
-            for ci, chunk in enumerate(chunks):
-                processed += len(chunk)
+        def consume(meta, res, usage):
+            nonlocal total_usage, ok_n, bad_n
+            gi, gname, ci, nchunks, chunk, processed, nrows = meta
+            total_usage += usage
+            for x in res:
+                out_f.write(json.dumps(x, ensure_ascii=False) + "\n")
+                if x.get("ok"):
+                    ok_n += 1
+                else:
+                    bad_n += 1
+            out_f.flush()
+            print(f"[{gi + 1}/{len(groups)}] {gname} batch {ci + 1}/{nchunks} "
+                  f"(rows {processed}/{nrows}): ok={sum(1 for x in res if x.get('ok'))}/{len(res)} "
+                  f"usg={usage} t={time.time() - t0:.0f}s", flush=True)
+
+        if workers == 1:
+            for task in tasks:
+                chunk = task[4]
                 res, usage = translate_batch(chunk, glossary, styleguide, characters,
-                                              api_key, endpoint, args.model,
-                                              response_format=(args.output_format == "json"),
-                                              max_tokens=args.max_tokens,
-                                              reasoning_effort=args.reasoning_effort)
-                total_usage += usage
-                for x in res:
-                    out_f.write(json.dumps(x, ensure_ascii=False) + "\n")
-                    if x.get("ok"):
-                        ok_n += 1
-                    else:
-                        bad_n += 1
-                out_f.flush()
-                print(f"[{gi + 1}/{len(groups)}] {gname} batch {ci + 1}/{len(chunks)} "
-                      f"(rows {processed}/{len(grows)}): "
-                      f"ok={sum(1 for x in res if x.get('ok'))}/{len(res)} usg={usage} t={time.time() - t0:.0f}s",
-                      flush=True)
+                                             api_key, endpoint, args.model,
+                                             response_format=(args.output_format == "json"),
+                                             max_tokens=args.max_tokens,
+                                             reasoning_effort=args.reasoning_effort,
+                                             extra_prompt=extra_prompt)
+                consume(task, res, usage)
+        else:
+            from concurrent.futures import ThreadPoolExecutor, as_completed
+            with ThreadPoolExecutor(max_workers=workers) as ex:
+                futs = {}
+                for task in tasks:
+                    chunk = task[4]
+                    fut = ex.submit(translate_batch, chunk, glossary, styleguide, characters,
+                                    api_key, endpoint, args.model,
+                                    args.output_format == "json",
+                                    args.max_tokens, args.reasoning_effort, extra_prompt)
+                    futs[fut] = task
+                for fut in as_completed(futs):
+                    task = futs[fut]
+                    try:
+                        res, usage = fut.result()
+                    except Exception as e:
+                        print("batch failed (will be retried):", repr(e)[:200], flush=True)
+                        continue
+                    consume(task, res, usage)
     print(f"DONE ok={ok_n} bad={bad_n} usage={total_usage} elapsed={time.time() - t0:.0f}s")
 
 

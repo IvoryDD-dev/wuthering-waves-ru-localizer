@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repo": "IvoryDD-dev/wuthering-waves-ru-localizer",
-  "latest": "3.8.15",
+  "latest": "4.0.0",
   "versions": {
     "3.8.15": {
       "release_tag": "v1.0.0",
@@ -13,6 +13,17 @@
       "dictionary_sha256": "f6f99997119f96aa7ffd9119ec19a29731dd1ae0a121ca3f74cc8c63f95e014d",
       "dictionary_bytes": 54336070,
       "strings": 218580
+    },
+    "4.0.0": {
+      "release_tag": "v2.0.0",
+      "release_url": "https://github.com/IvoryDD-dev/wuthering-waves-ru-localizer/releases/download/v2.0.0",
+      "pak": "WuWa_RU_4.0.0_P.pak",
+      "pak_sha256": "60a6f3fa80179c54a29e523d073f1bca008758b0b4b5e6387236ffec227937f7",
+      "pak_bytes": 78832366,
+      "dictionary": "wuwa_ru_dictionary_4.0.0.csv",
+      "dictionary_sha256": "9467b32d7c4d56df401eb09cadc8be6adf2e1bf2620836075363a65620dadc9a",
+      "dictionary_bytes": 58172949,
+      "strings": 232716
     }
   }
 }
