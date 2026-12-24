@@ -148,6 +148,42 @@ def unmask(text: str, toks: list[str]) -> tuple[str, bool]:
     return out, ok
 
 
+HYPHEN_RE = re.compile(r"[\u2010\u2011]")
+NO_SPACE_BEFORE = set("([{«„\"'—–-/:;\n\t")
+
+
+def normalize_raw(masked: str, raw: str) -> str:
+    """Repair formatting the model tends to break around masked tokens:
+    a swallowed space before a token where the source had one (e.g. 'называется<color'),
+    a swallowed space after a token before a word, and U+2010/U+2011 hyphens."""
+    if not raw:
+        return raw
+    ctx: dict[int, tuple[bool, bool]] = {}
+    for m in MARK_RE.finditer(masked):
+        ctx[int(m.group(1))] = (
+            m.start() > 0 and masked[m.start() - 1].isspace(),
+            m.end() < len(masked) and masked[m.end()].isspace(),
+        )
+    out: list[str] = []
+    pos = 0
+    for m in MARK_RE.finditer(raw):
+        i = int(m.group(1))
+        before = raw[m.start() - 1] if m.start() > 0 else ""
+        after = raw[m.end()] if m.end() < len(raw) else ""
+        ins_b = bool(ctx.get(i, (False, False))[0] and before and not before.isspace()
+                     and before not in NO_SPACE_BEFORE)
+        ins_a = bool(ctx.get(i, (False, False))[1] and after and after.isalnum())
+        out.append(raw[pos:m.start()])
+        if ins_b:
+            out.append(" ")
+        out.append(m.group(0))
+        if ins_a:
+            out.append(" ")
+        pos = m.end()
+    out.append(raw[pos:])
+    return HYPHEN_RE.sub("-", "".join(out))
+
+
 def relevant_glossary(rows: list[dict], glossary: list[dict], limit: int = 80) -> str:
     txt = " ".join(r.get("en", "") for r in rows)
     out = []
@@ -171,25 +207,49 @@ def forbidden_hits(text: str, glossary: list[dict]) -> list[str]:
 
 
 def build_system(rows: list[dict], glossary: list[dict], styleguide: str,
-                 characters: str, extra: str = "") -> str:
+                 characters: str, extra: str = "", fmt: str = "json") -> str:
     gl = relevant_glossary(rows, glossary)
     s = SYS_TEMPLATE.replace("__GLOSSARY__", ("Глоссарий (EN => RU; используй, если термин встречается):\n" + gl) if gl else "")
     s = s.replace("__STYLEGUIDE__", ("Стайлгайд:\n" + styleguide) if styleguide else "")
     s = s.replace("__CHARACTERS__", ("Заметки по персонажам:\n" + characters) if characters else "")
+    if fmt != "json":
+        s = s.replace('Верни строго JSON-объект: {"rows":[{"id":"0","ru":"..."}]} для всех строк сцены, id = номер строки ([0], [1], ...). Никакого текста вне JSON.',
+                      'Верни ТОЛЬКО строки вида «0: перевод», «1: перевод», ... (id = номер строки [0], [1], ...), без JSON, без пояснений и без пустых строк между ними.')
     if extra:
         s += "\n" + extra
     return s
 
 
+LINE_RE = re.compile(r"^\s*\[?(\d+)\]?\s*[:.)]\s?(.*)$")
+
+
+def parse_numbered(text: str) -> dict:
+    """Parse 'N: text' numbered lines (for models without reliable JSON mode)."""
+    out: dict[str, str] = {}
+    cur = None
+    for line in text.splitlines():
+        m = LINE_RE.match(line)
+        if m and int(m.group(1)) < 500:
+            cur = m.group(1)
+            out[cur] = m.group(2).strip()
+        elif cur is not None and line.strip():
+            out[cur] += "\n" + line.strip()
+    return {"rows": [{"id": k, "ru": v} for k, v in out.items()]}
+
+
 def call_llm(system: str, user: str, api_key: str, endpoint: str, model: str,
-             temperature: float = 0.2, max_tokens: int = 6000) -> tuple[dict, int]:
+             temperature: float = 0.2, max_tokens: int = 6000,
+             response_format: bool = True, reasoning_effort: str | None = None) -> tuple[dict, int]:
     payload = {
         "model": model,
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
         "temperature": temperature,
         "max_tokens": max_tokens,
-        "response_format": {"type": "json_object"},
     }
+    if response_format:
+        payload["response_format"] = {"type": "json_object"}
+    if reasoning_effort:
+        payload["reasoning_effort"] = reasoning_effort
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     req = urllib.request.Request(endpoint, data=body, method="POST")
     req.add_header("Content-Type", "application/json")
@@ -200,9 +260,11 @@ def call_llm(system: str, user: str, api_key: str, endpoint: str, model: str,
         try:
             with urllib.request.urlopen(req, timeout=240) as r:
                 data = json.loads(r.read().decode("utf-8"))
-            content = data["choices"][0]["message"]["content"]
+            content = data["choices"][0]["message"].get("content") or ""
             usage = int((data.get("usage") or {}).get("total_tokens", 0) or 0)
-            return json.loads(content), usage
+            if response_format:
+                return json.loads(content), usage
+            return parse_numbered(content), usage
         except urllib.error.HTTPError as e:
             last_err = f"HTTP {e.code}"
             if e.code in (429, 500, 502, 503, 504):
@@ -234,7 +296,9 @@ def check_line(en: str, old: str, raw: str, toks: list[str], glossary: list[dict
 
 
 def translate_batch(rows: list[dict], glossary: list[dict], styleguide: str, characters: str,
-                    api_key: str, endpoint: str, model: str) -> tuple[list[dict], int]:
+                    api_key: str, endpoint: str, model: str,
+                    response_format: bool = True, max_tokens: int = 6000,
+                    reasoning_effort: str | None = None) -> tuple[list[dict], int]:
     """rows: list with keys id,en,old,group. Returns (results, total_usage)."""
     results: list[dict] = []
     total_usage = 0
@@ -248,10 +312,11 @@ def translate_batch(rows: list[dict], glossary: list[dict], styleguide: str, cha
 
     lines = [f"[{i}]\n{m}" for i, m in enumerate(masked)]
     user = "Сцена (последовательные реплики):\n" + "\n".join(lines)
-    system = build_system(rows, glossary, styleguide, characters)
+    system = build_system(rows, glossary, styleguide, characters, fmt="json" if response_format else "lines")
 
     try:
-        parsed, usage = call_llm(system, user, api_key, endpoint, model)
+        parsed, usage = call_llm(system, user, api_key, endpoint, model, max_tokens=max_tokens,
+                                 response_format=response_format, reasoning_effort=reasoning_effort)
         total_usage += usage
         got = {str(x.get("id")): x.get("ru", "") for x in (parsed.get("rows") or [])}
     except Exception as e:
@@ -262,6 +327,7 @@ def translate_batch(rows: list[dict], glossary: list[dict], styleguide: str, cha
     bad_idx: list[int] = []
     for i, r in enumerate(rows):
         raw = got.get(str(i), "") if got else ""
+        raw = normalize_raw(masked[i], raw)
         new, err = check_line(r.get("en", ""), r.get("old", "") or "", raw, all_toks[i], glossary)
         if new is not None:
             results.append({"id": r.get("id"), "group": r.get("group"), "en": r.get("en"),
@@ -276,13 +342,16 @@ def translate_batch(rows: list[dict], glossary: list[dict], styleguide: str, cha
         toks = all_toks[i]
         for attempt in range(1, 3):
             try:
-                sys_i = build_system([r], glossary, styleguide, characters)
-                parsed, usage = call_llm(sys_i, f"[0]\n{masked[i]}", api_key, endpoint, model, temperature=0.0)
+                sys_i = build_system([r], glossary, styleguide, characters, fmt="json" if response_format else "lines")
+                parsed, usage = call_llm(sys_i, f"[0]\n{masked[i]}", api_key, endpoint, model, temperature=0.0,
+                                         max_tokens=max_tokens, response_format=response_format,
+                                         reasoning_effort=reasoning_effort)
                 total_usage += usage
                 rows_out = parsed.get("rows") or []
                 raw = ""
                 if rows_out:
                     raw = str(rows_out[0].get("ru", ""))
+                raw = normalize_raw(masked[i], raw)
                 new, err = check_line(r.get("en", ""), r.get("old", "") or "", raw, toks, glossary)
                 if new is not None:
                     results.append({"id": r.get("id"), "group": r.get("group"), "en": r.get("en"),
@@ -311,6 +380,11 @@ def main() -> None:
     ap.add_argument("--api-key-env", default="AZURE_OPENAI_API_KEY",
                     help="env var with the API key (default AZURE_OPENAI_API_KEY; e.g. NGHHHH_API_KEY for gpt-oss)")
     ap.add_argument("--batch", type=int, default=25, help="max lines per request")
+    ap.add_argument("--output-format", choices=["json", "lines"], default="json",
+                    help="json = response_format json_object; lines = plain 'N: text' (for gpt-oss etc.)")
+    ap.add_argument("--max-tokens", type=int, default=6000)
+    ap.add_argument("--reasoning-effort", choices=["low", "medium", "high"], default=None,
+                    help="only for reasoning models (gpt-oss); low saves the token budget for output")
     ap.add_argument("--limit", type=int, default=None, help="max rows to process")
     ap.add_argument("--dry-run", action="store_true", help="print the first prompt and exit")
     args = ap.parse_args()
@@ -359,7 +433,8 @@ def main() -> None:
     if args.dry_run:
         gname = next(iter(groups))
         chunk = groups[gname][:args.batch]
-        print(build_system(chunk, glossary, styleguide, characters)[:3500])
+        print(build_system(chunk, glossary, styleguide, characters,
+                           fmt="json" if args.output_format == "json" else "lines")[:3500])
         print("\n--- user ---\n")
         for i, r in enumerate(chunk):
             m, _ = mask_text(r["en"], r.get("old") or "")
@@ -374,7 +449,10 @@ def main() -> None:
             for start in range(0, len(grows), args.batch):
                 chunk = grows[start:start + args.batch]
                 res, usage = translate_batch(chunk, glossary, styleguide, characters,
-                                              api_key, endpoint, args.model)
+                                              api_key, endpoint, args.model,
+                                              response_format=(args.output_format == "json"),
+                                              max_tokens=args.max_tokens,
+                                              reasoning_effort=args.reasoning_effort)
                 total_usage += usage
                 for x in res:
                     out_f.write(json.dumps(x, ensure_ascii=False) + "\n")
