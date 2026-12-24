@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "repo": "IvoryDD-dev/wuthering-waves-ru-localizer",
+  "latest": "3.8.15",
+  "versions": {
+    "3.8.15": {
+      "release_tag": "v1.0.0",
+      "release_url": "https://github.com/IvoryDD-dev/wuthering-waves-ru-localizer/releases/download/v1.0.0",
+      "pak": "WuWa_RU_gpt-4.1-mini_3.8.15_P.pak",
+      "pak_sha256": "76643121dba29e0a9b9827dab496c7f1c49190deeb1d7732611b28ea5b818663",
+      "pak_bytes": 74314588,
+      "dictionary": "wuwa_ru_dictionary_gpt-4.1-mini.csv",
+      "dictionary_sha256": "f6f99997119f96aa7ffd9119ec19a29731dd1ae0a121ca3f74cc8c63f95e014d",
+      "dictionary_bytes": 54336070,
+      "strings": 218580
+    }
+  }
+}
