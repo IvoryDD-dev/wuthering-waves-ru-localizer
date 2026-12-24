@@ -340,6 +340,7 @@ def translate_batch(rows: list[dict], glossary: list[dict], styleguide: str, cha
     for i in bad_idx:
         r = rows[i]
         toks = all_toks[i]
+        err = None
         for attempt in range(1, 3):
             try:
                 sys_i = build_system([r], glossary, styleguide, characters, fmt="json" if response_format else "lines")
@@ -380,6 +381,8 @@ def main() -> None:
     ap.add_argument("--api-key-env", default="AZURE_OPENAI_API_KEY",
                     help="env var with the API key (default AZURE_OPENAI_API_KEY; e.g. NGHHHH_API_KEY for gpt-oss)")
     ap.add_argument("--batch", type=int, default=25, help="max lines per request")
+    ap.add_argument("--max-chars", type=int, default=3000,
+                    help="soft cap on total EN chars per request (long rows get fewer lines per batch)")
     ap.add_argument("--output-format", choices=["json", "lines"], default="json",
                     help="json = response_format json_object; lines = plain 'N: text' (for gpt-oss etc.)")
     ap.add_argument("--max-tokens", type=int, default=6000)
@@ -412,7 +415,8 @@ def main() -> None:
             for line in f:
                 try:
                     x = json.loads(line)
-                    done.add(str(x.get("id")))
+                    if x.get("ok"):
+                        done.add(str(x.get("id")))
                 except Exception:
                     pass
     groups: dict[str, list[dict]] = {}
@@ -446,8 +450,21 @@ def main() -> None:
     t0 = time.time()
     with open(args.out, "a", encoding="utf-8", newline="\n") as out_f:
         for gi, (gname, grows) in enumerate(groups.items()):
-            for start in range(0, len(grows), args.batch):
-                chunk = grows[start:start + args.batch]
+            chunks: list[list[dict]] = []
+            cur: list[dict] = []
+            cur_chars = 0
+            for r in grows:
+                rlen = len(r.get("en") or "")
+                if cur and (len(cur) >= args.batch or cur_chars + rlen > args.max_chars):
+                    chunks.append(cur)
+                    cur, cur_chars = [], 0
+                cur.append(r)
+                cur_chars += rlen
+            if cur:
+                chunks.append(cur)
+            processed = 0
+            for ci, chunk in enumerate(chunks):
+                processed += len(chunk)
                 res, usage = translate_batch(chunk, glossary, styleguide, characters,
                                               api_key, endpoint, args.model,
                                               response_format=(args.output_format == "json"),
@@ -461,7 +478,8 @@ def main() -> None:
                     else:
                         bad_n += 1
                 out_f.flush()
-                print(f"[{gi + 1}/{len(groups)}] {gname} rows {start + len(chunk)}/{len(grows)}: "
+                print(f"[{gi + 1}/{len(groups)}] {gname} batch {ci + 1}/{len(chunks)} "
+                      f"(rows {processed}/{len(grows)}): "
                       f"ok={sum(1 for x in res if x.get('ok'))}/{len(res)} usg={usage} t={time.time() - t0:.0f}s",
                       flush=True)
     print(f"DONE ok={ok_n} bad={bad_n} usage={total_usage} elapsed={time.time() - t0:.0f}s")
