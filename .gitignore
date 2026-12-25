@@ -13,3 +13,7 @@ lang_db*/
 # Working files
 __pycache__/
 *.log
+
+# Loader build outputs (sources stay in repo, DLLs are release assets)
+loader/build/
+*.o

@@ -43,15 +43,43 @@ if (-not (Test-Path -LiteralPath $GamePaksDir)) { throw "Game Paks directory not
 $running = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match 'Wuthering|Client-Win64' })
 if (-not $SkipGameCheck -and $running.Count -gt 0) { throw "Game is running. Close the game first." }
 
+$stamp = Get-Date -Format "yyyyMMdd-HHmmss"
+$removed = $false
+
 $active = Join-Path $GamePaksDir $ActiveName
-if (-not (Test-Path -LiteralPath $active)) {
-    Write-Host "Nothing to uninstall: $ActiveName not found."
-    exit 0
+if (Test-Path -LiteralPath $active) {
+    $bak = "$active.disabled"
+    if (Test-Path -LiteralPath $bak) { $bak = "$active.$stamp.disabled" }
+    Move-Item -LiteralPath $active -Destination $bak -Force
+    Write-Host "Uninstalled pak (moved aside): $bak"
+    $removed = $true
+} else {
+    Write-Host "No active pak to uninstall: $ActiveName not found."
 }
 
-$stamp = Get-Date -Format "yyyyMMdd-HHmmss"
-$bak = "$active.disabled"
-if (Test-Path -LiteralPath $bak) { $bak = "$active.$stamp.disabled" }
-Move-Item -LiteralPath $active -Destination $bak -Force
-Write-Host "Uninstalled (moved aside): $bak"
+# Loader (pak signature-check bypass): winmm.dll proxy + wuwa_ru_sig.dll
+$win64 = [IO.Path]::GetFullPath((Join-Path $GamePaksDir "..\..\Binaries\Win64"))
+$sig = Join-Path $win64 "wuwa_ru_sig.dll"
+$winmm = Join-Path $win64 "winmm.dll"
+if (Test-Path -LiteralPath $sig) {
+    if (Test-Path -LiteralPath $winmm) {
+        $bak = "$winmm.disabled"
+        if (Test-Path -LiteralPath $bak) { $bak = "$winmm.$stamp.disabled" }
+        Move-Item -LiteralPath $winmm -Destination $bak -Force
+        Write-Host "Uninstalled loader (moved aside): $bak"
+        $removed = $true
+    }
+    $bak = "$sig.disabled"
+    if (Test-Path -LiteralPath $bak) { $bak = "$sig.$stamp.disabled" }
+    Move-Item -LiteralPath $sig -Destination $bak -Force
+    Write-Host "Uninstalled loader (moved aside): $bak"
+    $removed = $true
+} else {
+    Write-Host "No loader files to uninstall."
+}
+
+if (-not $removed) {
+    Write-Host "Nothing to uninstall."
+    exit 0
+}
 Write-Host "Game will use original English text now."

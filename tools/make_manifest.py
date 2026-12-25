@@ -24,6 +24,8 @@ def main() -> None:
     ap.add_argument("--pak", required=True, help="Path to the built .pak")
     ap.add_argument("--dictionary", required=True, help="Path to the dictionary CSV")
     ap.add_argument("--strings", type=int, default=None, help="Number of translated strings (optional)")
+    ap.add_argument("--loader-winmm", default=None, help="Path to built loader winmm.dll proxy (optional)")
+    ap.add_argument("--loader-sig", default=None, help="Path to built loader wuwa_ru_sig.dll payload (optional)")
     ap.add_argument("--manifest", default=str(Path(__file__).resolve().parent.parent / "manifest.json"))
     ap.add_argument("--release-url", default=None, help="Override release download base URL")
     ap.add_argument("--no-latest", action="store_true", help="Do not switch manifest['latest']")
@@ -51,6 +53,19 @@ def main() -> None:
     }
     if args.strings is not None:
         entry["strings"] = args.strings
+
+    old_entry = versions.get(args.version) or {}
+    if args.loader_winmm or args.loader_sig:
+        if not (args.loader_winmm and args.loader_sig):
+            raise SystemExit("pass both --loader-winmm and --loader-sig")
+        winmm = Path(args.loader_winmm)
+        sig = Path(args.loader_sig)
+        entry["loader"] = {
+            "winmm": {"asset": "winmm.dll", "sha256": sha256_file(winmm), "bytes": winmm.stat().st_size},
+            "sig": {"asset": "wuwa_ru_sig.dll", "sha256": sha256_file(sig), "bytes": sig.stat().st_size},
+        }
+    elif "loader" in old_entry:
+        entry["loader"] = old_entry["loader"]
 
     versions[args.version] = entry
     if not args.no_latest:

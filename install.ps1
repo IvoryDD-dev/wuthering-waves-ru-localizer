@@ -65,6 +65,40 @@ function Get-Manifest {
     return (Invoke-WebRequest -Uri $RawManifest -UseBasicParsing).Content | ConvertFrom-Json
 }
 
+function Get-LoaderFiles {
+    param($Loader, [string]$ReleaseUrl)
+    $list = @()
+    if (-not $Loader) { return $list }
+    foreach ($key in @('winmm', 'sig')) {
+        $spec = $Loader.$key
+        if (-not $spec) { continue }
+        $asset = [string]$spec.asset
+        $sha = ([string]$spec.sha256).ToLower()
+        $local = Join-Path $PSScriptRoot $asset
+        $okLocal = $false
+        if (Test-Path -LiteralPath $local) {
+            $h = (Get-FileHash -LiteralPath $local -Algorithm SHA256).Hash.ToLower()
+            if (-not $sha -or $h -eq $sha) { $okLocal = $true }
+        }
+        if (-not $okLocal) {
+            $cache = Join-Path $env:TEMP ("wuwa_ru_" + $asset)
+            if (Test-Path -LiteralPath $cache) {
+                $h = (Get-FileHash -LiteralPath $cache -Algorithm SHA256).Hash.ToLower()
+                if ($sha -and $h -ne $sha) { Remove-Item -LiteralPath $cache -Force }
+            }
+            if (-not (Test-Path -LiteralPath $cache)) {
+                if (-not $ReleaseUrl) { throw "Cannot download loader file ${asset}: no release URL" }
+                $url = $ReleaseUrl + '/' + $asset
+                Write-Host "Downloading loader file: $url"
+                Invoke-WebRequest -Uri $url -OutFile $cache -UseBasicParsing
+            }
+            $local = $cache
+        }
+        $list += [pscustomobject]@{ Name = $asset; Path = $local; Sha256 = $sha }
+    }
+    return $list
+}
+
 # Auto-detect game Paks directory when not specified
 if ([string]::IsNullOrWhiteSpace($GamePaksDir)) {
     $found = Find-GamePaks -Given ""
@@ -91,23 +125,39 @@ if (-not (Test-Path -LiteralPath $GamePaksDir)) { throw "Game Paks directory not
 $running = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match 'Wuthering|Client-Win64' })
 if (-not $SkipGameCheck -and $running.Count -gt 0) { throw "Game is running. Close the game first." }
 
-# --- Resolve the pak ---------------------------------------------------------
+# --- Resolve manifest, pak and loader ---------------------------------------
+$manifest = $null
+try {
+    $manifest = Get-Manifest -Path $ManifestPath
+} catch {
+    if (-not $PakPath) { throw }
+    Write-Host "WARNING: manifest unavailable, loader will not be installed: $($_.Exception.Message)"
+}
+
+$entry = $null
 $expectedHash = $null
 $expectedName = $null
-if (-not $PakPath) {
-    $manifest = Get-Manifest -Path $ManifestPath
-    $gameVersion = if ($Version) { $Version } else { Get-GameVersion -PaksDir $GamePaksDir }
-    if (-not $gameVersion) { throw "Could not detect game version. Pass -Version 4.0.0" }
-    $names = @($manifest.versions.PSObject.Properties.Name)
-    $useVersion = $gameVersion
-    if ($names -notcontains $useVersion) {
-        $known = ($names -join ", ")
-        throw "No pak in manifest for game version $gameVersion. Known versions: $known. Install a specific pak with -Version <known>."
+$releaseUrl = $null
+$useVersion = $Version
+if ($manifest) {
+    if (-not $useVersion) { $useVersion = Get-GameVersion -PaksDir $GamePaksDir }
+    if ($useVersion) {
+        $names = @($manifest.versions.PSObject.Properties.Name)
+        if ($names -contains $useVersion) { $entry = $manifest.versions.$useVersion }
     }
-    $entry = $manifest.versions.$useVersion
+    if ($entry) { $releaseUrl = ([string]$entry.release_url).TrimEnd('/') }
+}
+
+if (-not $PakPath) {
+    if (-not $manifest) { throw "Manifest is required to resolve the pak." }
+    if (-not $useVersion) { throw "Could not detect game version. Pass -Version 4.0.0" }
+    if (-not $entry) {
+        $known = (@($manifest.versions.PSObject.Properties.Name) -join ", ")
+        throw "No pak in manifest for game version $useVersion. Known versions: $known. Install a specific pak with -Version <known>."
+    }
     $expectedName = [string]$entry.pak
     $expectedHash = [string]$entry.pak_sha256
-    $url = ([string]$entry.release_url).TrimEnd('/') + '/' + $expectedName
+    $url = $releaseUrl + '/' + $expectedName
     $cache = Join-Path $env:TEMP ("wuwa_ru_" + $expectedName)
     if (Test-Path -LiteralPath $cache) {
         $have = (Get-FileHash -LiteralPath $cache -Algorithm SHA256).Hash.ToLower()
@@ -126,6 +176,11 @@ $pakHash = (Get-FileHash -LiteralPath $PakPath -Algorithm SHA256).Hash.ToLower()
 if ($expectedHash -and -not $SkipHashCheck) {
     if ($pakHash -ne $expectedHash.ToLower()) { throw "SHA-256 mismatch for ${PakPath}: $pakHash != $expectedHash" }
     Write-Host "SHA-256 OK: $pakHash"
+}
+
+$loaderFiles = @()
+if ($entry -and $entry.loader) {
+    $loaderFiles = @(Get-LoaderFiles -Loader $entry.loader -ReleaseUrl $releaseUrl)
 }
 
 # --- Install -----------------------------------------------------------------
@@ -160,4 +215,39 @@ if ($h1 -ne $h2) { throw "Hash mismatch after copy: $h1 vs $h2" }
 
 Write-Host "OK installed: $dst"
 Write-Host "sha256: $($h2.ToLower())"
+
+# --- Install loader (pak signature-check bypass) -----------------------------
+if ($loaderFiles.Count -gt 0) {
+    $win64 = [IO.Path]::GetFullPath((Join-Path $GamePaksDir "..\..\Binaries\Win64"))
+    if (-not (Test-Path -LiteralPath $win64)) { throw "Game Win64 directory not found: $win64" }
+    foreach ($lf in $loaderFiles) {
+        if ($lf.Sha256 -and -not $SkipHashCheck) {
+            $have = (Get-FileHash -LiteralPath $lf.Path -Algorithm SHA256).Hash.ToLower()
+            if ($have -ne $lf.Sha256) { throw "SHA-256 mismatch for loader $($lf.Name): $have != $($lf.Sha256)" }
+        }
+        $target = Join-Path $win64 $lf.Name
+        if (Test-Path -LiteralPath $target) {
+            $same = $false
+            if ($lf.Sha256) {
+                $same = ((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLower() -eq $lf.Sha256)
+            }
+            if (-not $same) {
+                $bak = "$target.disabled"
+                if (Test-Path -LiteralPath $bak) { $bak = "$target.$stamp.disabled" }
+                Move-Item -LiteralPath $target -Destination $bak -Force
+                Write-Host "existing $($lf.Name) moved aside: $bak"
+            }
+        }
+        Copy-Item -LiteralPath $lf.Path -Destination $target -Force
+        $hc1 = (Get-FileHash -LiteralPath $lf.Path -Algorithm SHA256).Hash
+        $hc2 = (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash
+        if ($hc1 -ne $hc2) { throw "Hash mismatch after copying $($lf.Name): $hc1 vs $hc2" }
+        Write-Host "OK installed loader: $target"
+        Write-Host "sha256: $($hc2.ToLower())"
+    }
+    Write-Host "Pak signature-check bypass installed (winmm.dll + wuwa_ru_sig.dll)."
+} elseif ($entry) {
+    Write-Host "NOTE: manifest entry has no loader; pak signature bypass was not installed."
+}
+
 Write-Host "Launch the game to play in Russian. Uninstall: .\uninstall.ps1"

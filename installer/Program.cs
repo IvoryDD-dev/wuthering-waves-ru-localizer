@@ -2,6 +2,8 @@
 // Source of truth: manifest.json (in the repo / next to this exe).
 // It reads the manifest, picks the pak for the installed game version, downloads it
 // from GitHub Releases, verifies SHA-256 and installs it as the overlay pak.
+// It also installs our own pak signature-check bypass (winmm.dll + wuwa_ru_sig.dll)
+// into Client\Binaries\Win64 when the manifest entry has a "loader" section.
 //
 // Build:   installer\build.ps1   (uses csc.exe from .NET Framework 4.x)
 // Usage:   WuWa_RU_installer.exe [--uninstall] [--paks-dir PATH] [--version X.Y.Z] [--no-pause]
@@ -80,14 +82,9 @@ namespace WuWaRuInstaller
                 catch (InvalidOperationException) { /* process exited */ }
             }
 
-            string active = Path.Combine(paksDir, ActivePakName);
-
             if (uninstall)
             {
-                if (!File.Exists(active)) { Console.WriteLine("Nothing to uninstall: " + ActivePakName + " not found."); return 0; }
-                string bak = MoveAside(active);
-                Console.WriteLine("Uninstalled (moved aside): " + bak);
-                return 0;
+                return UninstallAll(paksDir);
             }
 
             // ---- manifest -----------------------------------------------------
@@ -110,6 +107,7 @@ namespace WuWaRuInstaller
             string pakName = (string)entry["pak"];
             string sha = entry.ContainsKey("pak_sha256") ? ((string)entry["pak_sha256"]).ToLowerInvariant() : null;
             string url = ((string)entry["release_url"]).TrimEnd('/') + "/" + pakName;
+            string active = Path.Combine(paksDir, ActivePakName);
             Console.WriteLine("Game version: " + gameVersion + " -> pak " + useVersion + " (" + pakName + ")");
 
             string temp = Path.Combine(Path.GetTempPath(), "wuwa_ru_" + pakName);
@@ -158,7 +156,113 @@ namespace WuWaRuInstaller
             if (h1 != h2) throw new Exception("Hash mismatch after copy: " + h1 + " vs " + h2);
             Console.WriteLine("OK installed: " + active);
             Console.WriteLine("sha256: " + h2);
+
+            // ---- install loader (pak signature-check bypass) -----------------
+            if (entry.ContainsKey("loader") && entry["loader"] is Dictionary<string, object>)
+            {
+                InstallLoader((Dictionary<string, object>)entry["loader"], (string)entry["release_url"], paksDir);
+            }
             Console.WriteLine("Launch the game to play in Russian. Uninstall: WuWa_RU_installer.exe --uninstall");
+            return 0;
+        }
+
+        private static string Win64Dir(string paksDir)
+        {
+            return Path.GetFullPath(Path.Combine(paksDir, "..", "..", "Binaries", "Win64"));
+        }
+
+        private static void InstallLoader(Dictionary<string, object> loader, string releaseUrl, string paksDir)
+        {
+            string win64 = Win64Dir(paksDir);
+            if (!Directory.Exists(win64)) throw new Exception("Game Win64 directory not found: " + win64);
+            string baseUrl = releaseUrl.TrimEnd('/');
+            string selfDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location) ?? "";
+            foreach (string key in new[] { "winmm", "sig" })
+            {
+                if (!loader.ContainsKey(key) || !(loader[key] is Dictionary<string, object>)) continue;
+                var spec = (Dictionary<string, object>)loader[key];
+                string asset = (string)spec["asset"];
+                string sha = spec.ContainsKey("sha256") ? ((string)spec["sha256"]).ToLowerInvariant() : null;
+
+                string src = Path.Combine(selfDir, asset);
+                if (!File.Exists(src) || (sha != null && Sha256(src) != sha))
+                {
+                    string cache = Path.Combine(Path.GetTempPath(), "wuwa_ru_" + asset);
+                    if (File.Exists(cache) && sha != null && Sha256(cache) != sha) File.Delete(cache);
+                    if (!File.Exists(cache))
+                    {
+                        string url = baseUrl + "/" + asset;
+                        Console.WriteLine("Downloading loader: " + url);
+                        using (var wc = new WebClient())
+                        {
+                            wc.Headers.Add("User-Agent", "WuWaRUinstaller/" + Assembly.GetExecutingAssembly().GetName().Version);
+                            wc.DownloadFile(url, cache);
+                        }
+                    }
+                    src = cache;
+                }
+                if (sha != null)
+                {
+                    string have = Sha256(src);
+                    if (have != sha) throw new Exception("SHA-256 mismatch for loader " + asset + ": " + have + " != " + sha);
+                }
+
+                string target = Path.Combine(win64, asset);
+                if (File.Exists(target) && (sha == null || Sha256(target) != sha))
+                {
+                    string bak = MoveAside(target);
+                    Console.WriteLine("existing " + asset + " moved aside: " + bak);
+                }
+                File.Copy(src, target, true);
+                string t1 = Sha256(src), t2 = Sha256(target);
+                if (t1 != t2) throw new Exception("Hash mismatch after copying " + asset + ": " + t1 + " vs " + t2);
+                Console.WriteLine("OK installed loader: " + target);
+                Console.WriteLine("sha256: " + t2);
+            }
+            Console.WriteLine("Pak signature-check bypass installed (winmm.dll + wuwa_ru_sig.dll).");
+        }
+
+        private static int UninstallAll(string paksDir)
+        {
+            bool removed = false;
+            string active = Path.Combine(paksDir, ActivePakName);
+            if (File.Exists(active))
+            {
+                string bak = MoveAside(active);
+                Console.WriteLine("Uninstalled pak (moved aside): " + bak);
+                removed = true;
+            }
+            else
+            {
+                Console.WriteLine("No active pak to uninstall: " + ActivePakName + " not found.");
+            }
+
+            string win64 = Win64Dir(paksDir);
+            string sig = Path.Combine(win64, "wuwa_ru_sig.dll");
+            string winmm = Path.Combine(win64, "winmm.dll");
+            if (File.Exists(sig))
+            {
+                if (File.Exists(winmm))
+                {
+                    string bak = MoveAside(winmm);
+                    Console.WriteLine("Uninstalled loader (moved aside): " + bak);
+                    removed = true;
+                }
+                string sigBak = MoveAside(sig);
+                Console.WriteLine("Uninstalled loader (moved aside): " + sigBak);
+                removed = true;
+            }
+            else
+            {
+                Console.WriteLine("No loader files to uninstall.");
+            }
+
+            if (!removed)
+            {
+                Console.WriteLine("Nothing to uninstall.");
+                return 0;
+            }
+            Console.WriteLine("Game will use original English text now.");
             return 0;
         }
 
