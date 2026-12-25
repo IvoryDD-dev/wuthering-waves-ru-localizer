@@ -161,38 +161,59 @@ static HWND find_main_window() {
 }
 
 static DWORD WINAPI close_watcher_thread(LPVOID) {
-    // Wait until the verifier has actually been frozen, then pick the game's
-    // main window (by that point the main Unreal window definitely exists).
+    // Wait until the verifier has actually been frozen.
     for (;;) {
         if (InterlockedCompareExchange(&g_suspended, 0, 0) > 0) break;
         Sleep(50);
     }
 
+    // Wait for a visible game window. Unreal can replace its startup window
+    // once while loading, so keep re-tracking and only treat a sustained
+    // absence of ALL visible game windows as an actual shutdown.
     HWND hwnd = nullptr;
-    for (int i = 0; i < 60 && !hwnd; ++i) {
+    for (int i = 0; i < 100 && !hwnd; ++i) {
         hwnd = find_main_window();
         if (!hwnd) Sleep(200);
     }
     if (!hwnd) {
-        // Window already gone (or never appeared): release immediately.
+        // No visible window after ~20s: most likely the window was already
+        // gone while the verifier was frozen during shutdown.
         InterlockedExchange(&g_shutting_down, 1);
         release_frozen_threads(true);
-        log_line("close watcher: main window not found, released frozen thread(s)");
+        log_line("close watcher: no visible window found, released frozen thread(s)");
         return 0;
     }
-
     log_line("close watcher: tracking main window %p", (void*)hwnd);
-    while (IsWindow(hwnd)) Sleep(150);
 
-    // The window is gone -> the game is shutting down. Resume the verifier so
-    // the engine can join it and the process exits normally.
+    DWORD gone_since = 0;
+    for (;;) {
+        Sleep(150);
+        HWND cur = find_main_window();
+        if (cur) {
+            if (cur != hwnd) {
+                log_line("close watcher: window changed %p -> %p, still running", (void*)hwnd, (void*)cur);
+                hwnd = cur;
+            }
+            gone_since = 0;
+        } else {
+            DWORD now = GetTickCount();
+            if (gone_since == 0) {
+                gone_since = now ? now : 1;
+                log_line("close watcher: no visible game window, waiting %.1fs", 2.5);
+            } else if ((DWORD)(now - gone_since) >= 2500) {
+                break;
+            }
+        }
+    }
+
+    // No game window for 2.5s -> the game is really shutting down. Resume the
+    // verifier so the engine can join it and the process exits normally.
     InterlockedExchange(&g_shutting_down, 1);
     log_line("close watcher: main window closed, releasing frozen pak-verify thread(s)");
     int total = 0;
     for (int round = 0; round < 50; ++round) {
         total += release_frozen_threads(false);
         Sleep(100);
-        // Stop once nothing is left and we have given a late suspend time to settle.
         if (round >= 5 && InterlockedCompareExchange(&g_suspended, 0, 0) == 0) break;
     }
     release_frozen_threads(true);
