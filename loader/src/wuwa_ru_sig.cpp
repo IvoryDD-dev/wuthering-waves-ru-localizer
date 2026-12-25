@@ -7,6 +7,11 @@
 // (SuspendThread(GetCurrentThread())), so the verification never completes or reports
 // "Pak File Check Failed!" and the game stays alive.
 //
+// A frozen worker thread would also block engine shutdown (the client stays alive in
+// Task Manager after the window is closed). A watcher thread tracks the game's main
+// window; once it is destroyed we resume the frozen verifier thread(s) and stop
+// freezing further ".sig" opens, so the game exits cleanly.
+//
 // Loaded by our own winmm.dll proxy from the same directory.
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -70,24 +75,154 @@ typedef HANDLE (WINAPI *CreateFileW_t)(
 
 static CreateFileW_t g_real_CreateFileW = nullptr;
 static volatile LONG g_suspended = 0;
+static volatile LONG g_shutting_down = 0;
+
+// Handles of threads frozen by our hook (normally at most one).
+static CRITICAL_SECTION g_threadLock;
+static HANDLE g_frozenThreads[8];
+static int g_frozenCount = 0;
+
+static void register_frozen_thread(HANDLE th) {
+    if (!th) return;
+    EnterCriticalSection(&g_threadLock);
+    if (g_frozenCount < (int)(sizeof(g_frozenThreads) / sizeof(g_frozenThreads[0]))) {
+        g_frozenThreads[g_frozenCount++] = th;
+    } else {
+        CloseHandle(th);
+    }
+    LeaveCriticalSection(&g_threadLock);
+}
+
+// Resume every frozen verifier thread. Safe to call repeatedly: ResumeThread on a
+// running thread (suspend count 0) is a no-op. If clearHandles is true the stored
+// handles are closed/forgotten.
+static int release_frozen_threads(bool clearHandles) {
+    int resumed = 0;
+    EnterCriticalSection(&g_threadLock);
+    for (int i = 0; i < g_frozenCount; ++i) {
+        HANDLE h = g_frozenThreads[i];
+        if (h) {
+            DWORD prev = ResumeThread(h);
+            if (prev != (DWORD)-1 && prev > 0) ++resumed;
+            if (clearHandles) CloseHandle(h);
+        }
+        if (clearHandles) g_frozenThreads[i] = nullptr;
+    }
+    if (clearHandles) g_frozenCount = 0;
+    LeaveCriticalSection(&g_threadLock);
+    return resumed;
+}
+
+struct WindowSearch {
+    DWORD pid;
+    HWND best;
+    LONG bestArea;
+};
+
+static BOOL CALLBACK enum_main_window(HWND hwnd, LPARAM lp) {
+    WindowSearch* ws = (WindowSearch*)lp;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(hwnd, &pid);
+    if (pid != ws->pid) return TRUE;
+    if (!IsWindowVisible(hwnd)) return TRUE;
+
+    wchar_t cls[128] = {};
+    GetClassNameW(hwnd, cls, 127);
+    RECT rc = {};
+    GetWindowRect(hwnd, &rc);
+    LONG area = (rc.right - rc.left) * (rc.bottom - rc.top);
+    if (area <= 0) return TRUE;
+
+    bool unreaLike = _wcsnicmp(cls, L"UnrealWindow", 12) == 0;
+    int score = (unreaLike ? 1000000000 : 0) + (int)area;
+    int bestScore = ws->best ? -1 : 0;
+    if (ws->best) {
+        wchar_t bcls[128] = {};
+        GetClassNameW(ws->best, bcls, 127);
+        RECT brc = {};
+        GetWindowRect(ws->best, &brc);
+        LONG barea = (brc.right - brc.left) * (brc.bottom - brc.top);
+        bestScore = (_wcsnicmp(bcls, L"UnrealWindow", 12) == 0 ? 1000000000 : 0) + (int)barea;
+    }
+    if (score > bestScore) {
+        ws->best = hwnd;
+        ws->bestArea = area;
+    }
+    return TRUE;
+}
+
+static HWND find_main_window() {
+    WindowSearch ws = {};
+    ws.pid = GetCurrentProcessId();
+    ws.best = nullptr;
+    ws.bestArea = 0;
+    EnumWindows(enum_main_window, (LPARAM)&ws);
+    return ws.best;
+}
+
+static DWORD WINAPI close_watcher_thread(LPVOID) {
+    // Wait until the verifier has actually been frozen, then pick the game's
+    // main window (by that point the main Unreal window definitely exists).
+    for (;;) {
+        if (InterlockedCompareExchange(&g_suspended, 0, 0) > 0) break;
+        Sleep(50);
+    }
+
+    HWND hwnd = nullptr;
+    for (int i = 0; i < 60 && !hwnd; ++i) {
+        hwnd = find_main_window();
+        if (!hwnd) Sleep(200);
+    }
+    if (!hwnd) {
+        // Window already gone (or never appeared): release immediately.
+        InterlockedExchange(&g_shutting_down, 1);
+        release_frozen_threads(true);
+        log_line("close watcher: main window not found, released frozen thread(s)");
+        return 0;
+    }
+
+    log_line("close watcher: tracking main window %p", (void*)hwnd);
+    while (IsWindow(hwnd)) Sleep(150);
+
+    // The window is gone -> the game is shutting down. Resume the verifier so
+    // the engine can join it and the process exits normally.
+    InterlockedExchange(&g_shutting_down, 1);
+    log_line("close watcher: main window closed, releasing frozen pak-verify thread(s)");
+    int total = 0;
+    for (int round = 0; round < 50; ++round) {
+        total += release_frozen_threads(false);
+        Sleep(100);
+        // Stop once nothing is left and we have given a late suspend time to settle.
+        if (round >= 5 && InterlockedCompareExchange(&g_suspended, 0, 0) == 0) break;
+    }
+    release_frozen_threads(true);
+    log_line("close watcher: done (resumed %d time(s))", total);
+    return 0;
+}
 
 static HANDLE WINAPI hooked_CreateFileW(
     LPCWSTR lpFileName, DWORD dwDesiredAccess, DWORD dwShareMode,
     LPSECURITY_ATTRIBUTES lpSecurityAttributes, DWORD dwCreationDisposition,
     DWORD dwFlagsAndAttributes, HANDLE hTemplateFile) {
-    if (lpFileName && ends_with_i(lpFileName, L".sig")) {
-        if (!contains_i(lpFileName, L"WindowsNoEditor.sig") &&
-            !contains_i(lpFileName, L"WindowsNoEditor_P.sig")) {
-            LONG n = InterlockedIncrement(&g_suspended);
-            if (n <= 5) {
-                char u8[600];
-                wide_to_utf8(lpFileName, u8, sizeof(u8));
-                log_line("freezing pak-verify thread on %s (#%ld)", u8, (long)n);
-            }
-            // The thread is suspended at the next kernel transition (inside the real
-            // CreateFileW call below) and never returns.
-            SuspendThread(GetCurrentThread());
+    if (lpFileName && ends_with_i(lpFileName, L".sig") &&
+        !contains_i(lpFileName, L"WindowsNoEditor.sig") &&
+        !contains_i(lpFileName, L"WindowsNoEditor_P.sig") &&
+        InterlockedCompareExchange(&g_shutting_down, 0, 0) == 0) {
+
+        LONG n = InterlockedIncrement(&g_suspended);
+        DWORD tid = GetCurrentThreadId();
+        HANDLE self = OpenThread(THREAD_SUSPEND_RESUME, FALSE, tid);
+        register_frozen_thread(self);
+        if (n <= 5) {
+            char u8[600];
+            wide_to_utf8(lpFileName, u8, sizeof(u8));
+            log_line("freezing pak-verify thread on %s (#%ld, tid=%lu)", u8, (long)n, (unsigned long)tid);
         }
+        // Suspends at the next kernel transition; continues only when the close
+        // watcher resumes us during shutdown.
+        SuspendThread(GetCurrentThread());
+        InterlockedDecrement(&g_suspended);
+        log_line("pak-verify thread resumed (tid=%lu); letting check finish", (unsigned long)tid);
     }
     return g_real_CreateFileW(lpFileName, dwDesiredAccess, dwShareMode, lpSecurityAttributes,
                               dwCreationDisposition, dwFlagsAndAttributes, hTemplateFile);
@@ -123,6 +258,9 @@ static DWORD WINAPI worker_thread(LPVOID) {
         return 1;
     }
     log_line("CreateFileW hook installed (target=%p, real=%p)", (void*)target, (void*)g_real_CreateFileW);
+
+    HANDLE watcher = CreateThread(nullptr, 0, close_watcher_thread, nullptr, 0, nullptr);
+    if (watcher) CloseHandle(watcher);
     return 0;
 }
 
@@ -130,6 +268,7 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD reason, LPVOID) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(hModule);
         InitializeCriticalSection(&g_logLock);
+        InitializeCriticalSection(&g_threadLock);
         GetModuleFileNameA(hModule, g_dir, MAX_PATH);
         char* slash = strrchr(g_dir, '\\');
         if (slash) slash[1] = 0;

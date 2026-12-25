@@ -5,13 +5,13 @@
 [![Release](https://img.shields.io/github/v/release/IvoryDD-dev/wuthering-waves-ru-localizer?label=release&style=for-the-badge)](https://github.com/IvoryDD-dev/wuthering-waves-ru-localizer/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/IvoryDD-dev/wuthering-waves-ru-localizer/total?style=for-the-badge)](https://github.com/IvoryDD-dev/wuthering-waves-ru-localizer/releases)
 [![Stars](https://img.shields.io/github/stars/IvoryDD-dev/wuthering-waves-ru-localizer?style=for-the-badge)](https://github.com/IvoryDD-dev/wuthering-waves-ru-localizer/stargazers)
-[![Game version](https://img.shields.io/badge/game%20version-4.0.0-blue?style=for-the-badge)](https://github.com/IvoryDD-dev/wuthering-waves-ru-localizer/releases/tag/v2.1.0)
+[![Game version](https://img.shields.io/badge/game%20version-4.0.0-blue?style=for-the-badge)](https://github.com/IvoryDD-dev/wuthering-waves-ru-localizer/releases/tag/v2.1.1)
 [![Coverage](https://img.shields.io/badge/strings%20translated-232716-brightgreen?style=for-the-badge)](#что-внутри)
 [![Platform](https://img.shields.io/badge/platform-Windows-lightgrey?style=for-the-badge)](#быстрый-старт)
 [![License](https://img.shields.io/github/license/IvoryDD-dev/wuthering-waves-ru-localizer?style=for-the-badge)](LICENSE)
 [![Site](https://img.shields.io/badge/site-ivorydd--dev.github.io-blue?style=for-the-badge)](https://ivorydd-dev.github.io/wuthering-waves-ru-localizer/)
 
-**Скачать русификатор Wuthering Waves 4.0.0 (WuWa RU) для PC** — полный русский перевод текста Wuthering Waves (версия игры 4.0.0): 232 716 уникальных строк из 109 языковых баз — диалоги, квесты, предметы, меню, описания персонажей и загрузочные экраны. Установка одной кнопкой: открытый exe-установщик (`WuWa_RU_installer.exe`) или PowerShell (`start.bat`), откат одной командой. С версии v2.1.0 установщик также ставит **собственный обход проверки подписи пака** (`winmm.dll` + `wuwa_ru_sig.dll`), чтобы игра не падала с `Pak File Check Failed!` на неподписанном русском паке — без чужих DLL. Версии привязаны к `manifest.json`, а не к жёстким именам файлов — новые обновления игры не ломают установщик.
+**Скачать русификатор Wuthering Waves 4.0.0 (WuWa RU) для PC** — полный русский перевод текста Wuthering Waves (версия игры 4.0.0): 232 716 уникальных строк из 109 языковых баз — диалоги, квесты, предметы, меню, описания персонажей и загрузочные экраны. Установка одной кнопкой: открытый exe-установщик (`WuWa_RU_installer.exe`) или PowerShell (`start.bat`), откат одной командой. С версии v2.1.1 установщик также ставит **собственный обход проверки подписи пака** (`winmm.dll` + `wuwa_ru_sig.dll`), чтобы игра не падала с `Pak File Check Failed!` на неподписанном русском паке — без чужих DLL. Версии привязаны к `manifest.json`, а не к жёстким именам файлов — новые обновления игры не ломают установщик.
 
 **Wuthering Waves Russian localization / WuWa RU translation (PC, game 4.0.0)** — full Russian text mod with an open-source exe installer, one-click PowerShell installer and clean uninstall.
 
@@ -19,15 +19,15 @@
 
 ## Скачать
 
-- **[Релиз v2.1.0 (скачать)](https://github.com/IvoryDD-dev/wuthering-waves-ru-localizer/releases/tag/v2.1.0)** — готовый мод-пак `WuWa_RU_4.0.0_P.pak`, словарь `wuwa_ru_dictionary_4.0.0.csv`, установщик `WuWa_RU_installer.exe`, скрипты установки `WuWa_RU_4.0.0_scripts.zip`, файлы обхода `winmm.dll` + `wuwa_ru_sig.dll` и `SHA256SUMS.txt`.
-- Прямая ссылка на пак: [`WuWa_RU_4.0.0_P.pak`](https://github.com/IvoryDD-dev/wuthering-waves-ru-localizer/releases/download/v2.1.0/WuWa_RU_4.0.0_P.pak).
+- **[Релиз v2.1.1 (скачать)](https://github.com/IvoryDD-dev/wuthering-waves-ru-localizer/releases/tag/v2.1.1)** — готовый мод-пак `WuWa_RU_4.0.0_P.pak`, словарь `wuwa_ru_dictionary_4.0.0.csv`, установщик `WuWa_RU_installer.exe`, скрипты установки `WuWa_RU_4.0.0_scripts.zip`, файлы обхода `winmm.dll` + `wuwa_ru_sig.dll` и `SHA256SUMS.txt`.
+- Прямая ссылка на пак: [`WuWa_RU_4.0.0_P.pak`](https://github.com/IvoryDD-dev/wuthering-waves-ru-localizer/releases/download/v2.1.1/WuWa_RU_4.0.0_P.pak).
 - Страница проекта: [ivorydd-dev.github.io/wuthering-waves-ru-localizer](https://ivorydd-dev.github.io/wuthering-waves-ru-localizer/).
 
 ## Почему этот русификатор
 
 - **Полный текст:** 232 716 / 232 716 уникальных строк, 319 468 строк в игре переведены на русский (4.0.0, включая 14 136 новых строк).
 - **Открытый код:** exe-установщик собран из `installer/Program.cs` (C#, без зависимостей), скрипты — PowerShell, пак — только данные, загрузчик (`loader/`) — открытый C++ с MinHook.
-- **Обход проверки подписи:** движок проверяет подписи паков из `Content\Paks`; наш неподписанный pak без обхода даёт `Pak File Check Failed!` и выход из игры. Наш `winmm.dll` (прокси) грузит `wuwa_ru_sig.dll`, который ставит хук на `CreateFileW` и замораживает поток проверки, когда тот ищет `.sig` нашего пака. Никаких чужих DLL не используется.
+- **Обход проверки подписи:** движок проверяет подписи паков из `Content\Paks`; наш неподписанный pak без обхода даёт `Pak File Check Failed!` и выход из игры. Наш `winmm.dll` (прокси) грузит `wuwa_ru_sig.dll`, который ставит хук на `CreateFileW` и замораживает поток проверки, когда тот ищет `.sig` нашего пака; при закрытии окна игры watcher возобновляет этот поток, чтобы процесс завершался без зависания. Никаких чужих DLL не используется.
 - **Установка одной кнопкой:** `start.bat` / exe сам находит игру, определяет её версию, проверяет, что она закрыта, скачивает нужный пак и файлы обхода по `manifest.json` и сверяет SHA-256.
 - **Чистый откат:** `uninstall.ps1` / `--uninstall` возвращает оригинальный английский текст.
 - **Кириллица в UI:** в пак включены 2 шрифта (`H7GBKHeavy.ufont`, `LaguSansBold.ufont`).
@@ -53,7 +53,7 @@
 
 **Вариант 2 — PowerShell:**
 
-1. Скачай `WuWa_RU_4.0.0_scripts.zip` из [релиза](https://github.com/IvoryDD-dev/wuthering-waves-ru-localizer/releases/tag/v2.1.0) и распакуй (или клонируй репозиторий — пак сам скачается по манифесту).
+1. Скачай `WuWa_RU_4.0.0_scripts.zip` из [релиза](https://github.com/IvoryDD-dev/wuthering-waves-ru-localizer/releases/tag/v2.1.1) и распакуй (или клонируй репозиторий — пак сам скачается по манифесту).
 2. Двойной клик по `start.bat` (или из PowerShell: `powershell -ExecutionPolicy Bypass -File .\install.ps1`). Игра должна быть закрыта.
    Папка игры находится автоматически; если игра стоит в нестандартном месте — укажи путь:
    `-GamePaksDir "D:\Games\...\Client\Content\Paks"` (или переменную `WUWA_PAKS_DIR`).
@@ -86,6 +86,7 @@ start.bat              — двойной клик = install.ps1
 loader/                 — наш загрузчик и обход проверки подписи пака (C++ / MinHook, исходники)
   src/winmm_proxy.cpp  — прокси winmm.dll: экспортирует все функции настоящего winmm, грузит payload
   src/wuwa_ru_sig.cpp  — хук CreateFileW: замораживает поток проверки на `.sig` нашего пака
+                         + watcher главного окна: при закрытии игры возобновляет поток (чистый выход)
   gen_proxy.py, gen/   — генератор экспортов/трамплинов из настоящего winmm.dll
   build.sh             — сборка DLL через MinGW-w64 (WSL Ubuntu)
   minhook/             — MinHook (BSD 2-Clause)
@@ -176,7 +177,7 @@ python tools/build_pak.py --root patch_out --out WuWa_RU_4.0.0_P.pak
 4. Создать GitHub Release с тегом `v<...>`, залить пак, словарь и exe и добавить запись в манифест:
 
 ```bash
-python tools/make_manifest.py --version 4.0.0 --tag v2.1.0 \
+python tools/make_manifest.py --version 4.0.0 --tag v2.1.1 \
   --pak WuWa_RU_4.0.0_P.pak --dictionary wuwa_ru_dictionary_4.0.0.csv --strings 232716 \
   --loader-winmm winmm.dll --loader-sig wuwa_ru_sig.dll
 ```
@@ -190,7 +191,7 @@ python tools/make_manifest.py --version 4.0.0 --tag v2.1.0 \
 
 ## English
 
-**Wuthering Waves Russian translation / WuWa RU localization for PC (game version 4.0.0).** Full Russian text mod: 232,716 unique strings across 109 language databases (319,468 in-game rows translated, including 14,136 new 4.0.0 strings), Cyrillic UI fonts included. Open-source exe installer (`installer/Program.cs`) or one-click PowerShell installer (`start.bat`), clean uninstall (`uninstall.ps1`), SHA-256 verification, version-agnostic `manifest.json`. Since v2.1.0 it also installs our own pak signature-check bypass (`winmm.dll` proxy + `wuwa_ru_sig.dll`, MinHook on `CreateFileW`, open C++ source in `loader/`), so the unsigned Russian pak no longer triggers `Pak File Check Failed!`. Looking for a *Wuthering Waves русский перевод / русификатор Wuthering Waves / WuWa RU patch*? Download the ready `.pak` from [Releases v2.1.0](https://github.com/IvoryDD-dev/wuthering-waves-ru-localizer/releases/tag/v2.1.0). No original game files are included. Not affiliated with Kuro Games.
+**Wuthering Waves Russian translation / WuWa RU localization for PC (game version 4.0.0).** Full Russian text mod: 232,716 unique strings across 109 language databases (319,468 in-game rows translated, including 14,136 new 4.0.0 strings), Cyrillic UI fonts included. Open-source exe installer (`installer/Program.cs`) or one-click PowerShell installer (`start.bat`), clean uninstall (`uninstall.ps1`), SHA-256 verification, version-agnostic `manifest.json`. Since v2.1.1 it also installs our own pak signature-check bypass (`winmm.dll` proxy + `wuwa_ru_sig.dll`, MinHook on `CreateFileW`, open C++ source in `loader/`), so the unsigned Russian pak no longer triggers `Pak File Check Failed!`. Looking for a *Wuthering Waves русский перевод / русификатор Wuthering Waves / WuWa RU patch*? Download the ready `.pak` from [Releases v2.1.1](https://github.com/IvoryDD-dev/wuthering-waves-ru-localizer/releases/tag/v2.1.1). No original game files are included. Not affiliated with Kuro Games.
 
 ## Дисклеймер
 

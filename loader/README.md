@@ -38,5 +38,9 @@ MinHook is vendored under `minhook/` (BSD 2-Clause, see `minhook/LICENSE.txt`).
 ## Driver-side notes
 
 - Runtime logs: `wuwa_ru_sig.log` and `winmm_ru.log` next to the DLLs.
+- The frozen verifier thread would block engine shutdown. A watcher thread tracks the
+  game's main Unreal window; when it is closed/destroyed, the watcher resumes the frozen
+  thread(s) and stops freezing further `.sig` opens. The client then exits cleanly
+  (no lingering `Client-Win64-Shipping.exe` in Task Manager).
 - `uninstall.ps1` / `--uninstall` moves our DLLs and the overlay pak aside to
   `.disabled` so the game returns to the original English text.

@@ -15,8 +15,8 @@
       "strings": 218580
     },
     "4.0.0": {
-      "release_tag": "v2.1.0",
-      "release_url": "https://github.com/IvoryDD-dev/wuthering-waves-ru-localizer/releases/download/v2.1.0",
+      "release_tag": "v2.1.1",
+      "release_url": "https://github.com/IvoryDD-dev/wuthering-waves-ru-localizer/releases/download/v2.1.1",
       "pak": "WuWa_RU_4.0.0_P.pak",
       "pak_sha256": "60a6f3fa80179c54a29e523d073f1bca008758b0b4b5e6387236ffec227937f7",
       "pak_bytes": 78832366,
@@ -27,13 +27,13 @@
       "loader": {
         "winmm": {
           "asset": "winmm.dll",
-          "sha256": "4043d06134062e16e7f4f09eb19479e0c506eeb31b5d3a3489922401794cb2c8",
+          "sha256": "924af3528db7976aeda89176bcf036d6188a90020a836ee7d4491d3ab0e06dd9",
           "bytes": 271228
         },
         "sig": {
           "asset": "wuwa_ru_sig.dll",
-          "sha256": "f3577227e428f8653e8a0fdc71f6cc015196ec896550122785ea9d9d3cf166e9",
-          "bytes": 262733
+          "sha256": "cd035948fbaccf09f05d082c919fe52500035e6239ace1f365e2874800c0179b",
+          "bytes": 267409
         }
       }
     }
